@@ -1,8 +1,8 @@
 {
   "name": "hono-aep-webc-factory",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
-  "description": "Build-once compiler for no-build sites: React/Vue/Svelte/Lit sources — or components you didn't write — become self-registering custom elements. The build lives here so the site never needs one.",
+  "description": "Build-once compiler for no-build sites: React/Vue/Svelte/Lit sources \u2014 or components you didn't write \u2014 become self-registering custom elements. The build lives here so the site never needs one.",
   "main": "src/build.ts",
   "exports": {
     ".": "./src/build.ts",
@@ -12,7 +12,11 @@
     "webc-factory": "bin/webc-factory.ts",
     "hono-aep-webc-factory": "bin/webc-factory.ts"
   },
-  "files": ["src", "bin", "README.md"],
+  "files": [
+    "src",
+    "bin",
+    "README.md"
+  ],
   "dependencies": {
     "lit": "^3.3.3",
     "react": "^19.2.8",

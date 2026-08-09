@@ -62,12 +62,20 @@ const BASE_DEFINE = {
   __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
 };
 
+// The filter must match ONLY the external specifiers. A catch-all
+// (`/.*/`) claims every resolution in the graph — including the internal
+// ones inside node_modules — and packages whose entry goes through an
+// `exports` map then silently resolve to nothing: the build "succeeds"
+// and the artifact throws `ReferenceError: <minified name> is not
+// defined` at runtime. Cost us a real debugging session; keep it narrow.
+const escapeRe = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function externalPlugin(external: string[]): BunPlugin {
-  const set = new Set(external);
+  const filter = new RegExp(`^(${external.map(escapeRe).join("|")})$`);
   return {
     name: "webc-factory-externals",
     setup(build) {
-      build.onResolve({ filter: /.*/ }, (args) => (set.has(args.path) ? { path: args.path, external: true } : undefined));
+      build.onResolve({ filter }, (args) => ({ path: args.path, external: true }));
     },
   };
 }
@@ -83,7 +91,7 @@ async function bundle(opts: {
     entrypoints: [opts.entry],
     target: "browser",
     minify: true,
-    plugins: [externalPlugin(opts.external)],
+    plugins: opts.external.length ? [externalPlugin(opts.external)] : [],
     define: { ...BASE_DEFINE, ...opts.define },
   });
   if (!result.success) throw new Error(`${opts.provenance}: build failed\n${result.logs.join("\n")}`);

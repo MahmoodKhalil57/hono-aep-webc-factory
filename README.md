@@ -88,6 +88,11 @@ The footguns this package exists to have already stepped on:
   compiler in the artifact — with `isCustomElement` set so your other web
   components pass through untouched.
 - A provenance banner on line 1 of every artifact.
+- Externals are matched by an EXACT filter. A catch-all resolve hook
+  claims every resolution in the graph, and packages that resolve through
+  an `exports` map then vanish from the bundle silently — the build
+  "succeeds" and the artifact throws `ReferenceError: <minified name> is
+  not defined` at runtime. Fixed in 0.1.1; found by wrapping Base UI.
 
 ## Weight is the trade
 
