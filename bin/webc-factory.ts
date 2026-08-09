@@ -5,7 +5,7 @@
 //                     [--out src/wrappers/<tag>.tsx] [--build]
 import { resolve } from "node:path";
 import { buildComponents, loadConfig, type FactoryConfig } from "../src/build.ts";
-import { isInstalled, wrapComponent } from "../src/wrap.ts";
+import { inspectExport, isInstalled, wrapComponent } from "../src/wrap.ts";
 
 const argv = process.argv.slice(2);
 const command = argv[0];
@@ -23,7 +23,7 @@ function usage(code = 0): never {
       Compile every entry into <outDir>/<name>.gen.js
 
   wrap <react|vue> <npm-package> --tag <x-tag> [--export Name]
-       [--out FILE] [--config FILE] [--build]
+       [--out FILE] [--config FILE] [--build] [--compose]
       Generate a custom-element wrapper around a component you did not
       write, so a no-build page can use it as a plain HTML tag.
 
@@ -51,8 +51,29 @@ if (command === "build") {
     console.error(`✗ ${pkg} is not installed here — the wrapper BUNDLES it, so install it first:\n\n    bun add ${pkg}\n`);
     process.exit(1);
   }
-  const written = await wrapComponent({ engine, pkg, tag, exportName: flag("export"), outFile });
-  console.log(`wrapper → ${written}`);
+
+  // Look before generating: a headless/compound export needs a compose
+  // scaffold, and emitting a direct mount for it would produce code that
+  // builds fine and throws at runtime.
+  const shape = await inspectExport(pkg, flag("export"));
+  let compose = has("compose");
+  let parts: string[] = [];
+  if (shape.kind === "compound") {
+    parts = shape.parts;
+    if (!compose) {
+      console.log(`ℹ ${pkg} exports a namespace of parts (${parts.join(", ")}) — headless library.`);
+      console.log("  Emitting a compose scaffold instead of a direct mount; the markup is yours to write.\n");
+      compose = true;
+    }
+  } else if (shape.kind === "missing") {
+    console.error(`✗ ${pkg} has no ${flag("export") ? `export "${flag("export")}"` : "default export"}`);
+    process.exit(1);
+  } else if (shape.kind === "unknown") {
+    console.log(`ℹ could not inspect ${pkg} (${shape.reason}) — generating the direct mount; verify it renders.`);
+  }
+
+  const written = await wrapComponent({ engine, pkg, tag, exportName: flag("export"), outFile, compose, parts });
+  console.log(`${compose ? "scaffold" : "wrapper"} → ${written}`);
 
   if (has("build")) {
     const configPath = resolve(flag("config", "webc.config.json")!);

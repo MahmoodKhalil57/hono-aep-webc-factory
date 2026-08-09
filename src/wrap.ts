@@ -17,6 +17,46 @@ export interface WrapOptions {
   exportName?: string;
   /** Where the generated wrapper goes (relative to cwd). */
   outFile: string;
+  /**
+   * Emit a COMPOSE scaffold instead of a direct mount. Required when the
+   * export is a namespace of parts rather than one component — see
+   * `inspectExport`.
+   */
+  compose?: boolean;
+}
+
+export type ExportShape =
+  | { kind: "component" }
+  | { kind: "compound"; parts: string[] }
+  | { kind: "missing" }
+  | { kind: "unknown"; reason: string };
+
+/**
+ * Look at what the package actually exports before generating anything.
+ * Headless libraries (Base UI, Radix, Ark) export a namespace OBJECT of
+ * parts — `createElement(namespace)` throws at runtime, so a direct mount
+ * is the wrong shape and we say so instead of emitting broken code.
+ */
+export async function inspectExport(pkg: string, exportName?: string): Promise<ExportShape> {
+  let mod: Record<string, unknown>;
+  try {
+    mod = (await import(pkg)) as Record<string, unknown>;
+  } catch (error) {
+    return { kind: "unknown", reason: (error as Error).message };
+  }
+  const value = exportName ? mod[exportName] : (mod.default ?? mod);
+  if (value === undefined) return { kind: "missing" };
+  // React components are functions; forwardRef/memo are objects carrying $$typeof.
+  if (typeof value === "function") return { kind: "component" };
+  if (typeof value === "object" && value !== null) {
+    if ("$$typeof" in value || "render" in value || "setup" in value) return { kind: "component" };
+    const parts = Object.keys(value).filter((key) => {
+      const part = (value as Record<string, unknown>)[key];
+      return typeof part === "function" || (typeof part === "object" && part !== null && "$$typeof" in part);
+    });
+    if (parts.length) return { kind: "compound", parts };
+  }
+  return { kind: "unknown", reason: `export is ${typeof value}` };
 }
 
 const REACT_TEMPLATE = (pkg: string, tag: string, importSpec: string) => `// GENERATED WRAPPER — safe to edit; re-running \`wrap\` overwrites it.
@@ -86,8 +126,52 @@ if (!customElements.get(${JSON.stringify(tag)})) {
 }
 `;
 
-export async function wrapComponent(options: WrapOptions): Promise<string> {
+const COMPOSE_TEMPLATE = (pkg: string, tag: string, name: string, parts: string[]) => `// GENERATED SCAFFOLD — this one is meant to be edited.
+// ${JSON.stringify(pkg)} exports a NAMESPACE of parts, not a single
+// component:
+//   ${parts.join(", ")}
+// That is what "headless" means — the library owns behavior, state and
+// accessibility; the markup and the CSS are yours. Compose the parts
+// below however your design calls for. Nothing about the arrangement
+// here is prescribed; it is a starting point that renders.
+import { createRoot, type Root } from "react-dom/client";
+import { ${name} } from ${JSON.stringify(pkg)};
+
+function Wrapped(props: Record<string, unknown>) {
+  return (
+    <${name}.Root {...props}>
+      {/* compose the remaining parts: ${parts.filter((p) => p !== "Root").join(", ")} */}
+    </${name}.Root>
+  );
+}
+
+class WrappedElement extends HTMLElement {
+  #root: Root | null = null;
+  connectedCallback() {
+    if (this.#root) return;
+    this.#root = createRoot(this);
+    this.#root.render(<Wrapped />);
+  }
+  disconnectedCallback() {
+    this.#root?.unmount();
+    this.#root = null;
+  }
+}
+
+if (!customElements.get(${JSON.stringify(tag)})) customElements.define(${JSON.stringify(tag)}, WrappedElement);
+`;
+
+export async function wrapComponent(options: WrapOptions & { parts?: string[] }): Promise<string> {
   if (!options.tag.includes("-")) throw new Error(`tag "${options.tag}" must contain a dash`);
+  if (options.compose) {
+    const out = resolve(options.outFile);
+    await mkdir(dirname(out), { recursive: true });
+    await Bun.write(
+      out,
+      COMPOSE_TEMPLATE(options.pkg, options.tag, options.exportName ?? "Component", options.parts ?? []),
+    );
+    return out;
+  }
   const importSpec = options.exportName
     ? `import { ${options.exportName} as Component } from ${JSON.stringify(options.pkg)};`
     : `import Component from ${JSON.stringify(options.pkg)};`;

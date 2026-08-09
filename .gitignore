@@ -1,3 +1,4 @@
 node_modules/
 .webc-factory-tmp/
+.real-fixture/
 *.log

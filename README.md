@@ -67,6 +67,24 @@ element's `props` property:
 </script>
 ```
 
+### Headless / compound libraries
+
+`wrap` inspects the export before generating. Libraries like Base UI,
+Radix and Ark export a **namespace of parts** (`Root`, `Track`, `Thumb`…)
+rather than one component — mounting that namespace throws. When one is
+detected you get a **compose scaffold** instead, and you write the markup:
+
+```bash
+bunx webc-factory wrap react @base-ui-components/react/slider \
+  --tag x-slider --export Slider
+# ℹ exports a namespace of parts (Root, Control, Track, Thumb, …) — headless.
+#   Emitting a compose scaffold; the markup is yours to write.
+```
+
+That split is the point: the library owns behavior, state and
+accessibility; the arrangement and the CSS stay yours. Force it either
+way with `--compose`.
+
 Honest limits: the component is **bundled**, so it must be installed
 here; components that import their own CSS need that CSS included on your
 page; and prop-shapes beyond primitives need the `props` property rather
